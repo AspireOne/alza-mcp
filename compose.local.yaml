@@ -1,6 +1,7 @@
 # Requires Docker Compose 2.24.4+ for !override.
 services:
   alza:
+    restart: "no"
     image: alza-mcp:local
     environment:
       PORT: ${ALZA_LOCAL_PORT:-3001}
@@ -15,9 +16,11 @@ services:
     ports: !override
       - "127.0.0.1:${ALZA_LOCAL_PORT:-3001}:${ALZA_LOCAL_PORT:-3001}"
   flaresolverr:
+    restart: "no"
     ports:
       - "127.0.0.1:${ALZA_LOCAL_FLARE_PORT:-8191}:8191"
   byparr:
+    restart: "no"
     ports:
       - "127.0.0.1:${ALZA_LOCAL_BYPARR_PORT:-8192}:8191"
   validation:
