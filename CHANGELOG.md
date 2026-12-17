@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- `ALZA_BACKEND=api` reads Alza through its Android-app API instead of a browser: calls take 0.1–1 s instead of 4–20 s, without Chromium. `alza-mcp api-session login` signs it in. The browser backend stays the default, and API failures that suggest an Alza-side change tell you to switch back.
+- `ALZA_BACKEND=api` reads Alza through its Android-app API instead of a browser: calls take 0.1–1 s instead of 4–20 s, without Chromium. You sign in by opening a link that the assistant shows in the chat, without stopping the server. The browser backend stays the default, and API failures that suggest an Alza-side change tell you to switch back.
 - On the API backend, variants link every option to its product ID, including condition alternatives and product lines; categories expose all facets; text search accepts manufacturer filters.
 - Every tool advertises a typed output schema, and every input property has a description.
 
@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - Like-new ("Zánovní") listings report their condition.
+- On the API backend, paging through public results works while the account session is expired.
 - Early failures name the configured backend as the provider.
 
 ## [0.1.2] — 2026-05-11

@@ -4,6 +4,9 @@ import { fail } from "./failure.js";
 
 // Larger Node timer delays overflow and fire almost immediately.
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+// Alza's sign-in service asks for a poll every 5 s, but its Cloudflare rule blocks an IP
+// for a minute at about 10 requests per minute, and token refreshes count towards it.
+const SIGN_IN_POLL_MS = 10_000;
 
 export type Backend = "browser" | "api";
 export interface Config {
@@ -19,6 +22,7 @@ export interface Config {
   flareMs: number;
   byparrMs: number;
   cooldownMs: number;
+  signInPollMs: number;
   flareUrl?: string;
   byparrUrl?: string;
 }
@@ -41,7 +45,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     authMode: authMode as AuthMode,
     browserConcurrency: Number(browserConcurrency),
     browserIdleTimeoutMs,
-    timeoutMs: 120_000, primaryMs: 30_000, flareMs: 50_000, byparrMs: 30_000, cooldownMs: 300_000,
+    timeoutMs: 120_000, primaryMs: 30_000, flareMs: 50_000, byparrMs: 30_000, cooldownMs: 300_000, signInPollMs: SIGN_IN_POLL_MS,
     flareUrl: serviceUrl(env.ALZA_FLARESOLVERR_URL), byparrUrl: serviceUrl(env.ALZA_BYPARR_URL),
   };
 }

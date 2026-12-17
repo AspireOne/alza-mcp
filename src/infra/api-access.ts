@@ -7,10 +7,12 @@ import type { Operation } from "./operation.js";
 import type { Access, AccessStatus, Source } from "./reader.js";
 import type { StateStore } from "./state.js";
 import { APP_USER_AGENT, ApiSession } from "./api-session.js";
+import { ApiSignIn } from "./api-sign-in.js";
 import type { RawResponse, Transport } from "./api-transport.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANONYMOUS_USER_ID = -1;
+const ANONYMOUS_CONTEXT = "anonymous";
 // Failures that point at an Alza-side change rather than a transient condition.
 const BACKEND_CHANGE_CODES = new Set(["API_BLOCKED", "API_CLIENT_REJECTED", "API_REQUEST_REJECTED", "SCHEMA_CHANGED"]);
 export interface ApiSource extends Source {
@@ -40,7 +42,16 @@ export class ApiAccess implements Access<ApiSource> {
   private readonly anonymousVisitor = randomUUID();
   private lastFailure: Failure | null = null;
   private closing?: Promise<void>;
-  constructor(readonly config: Config, readonly store: StateStore, private readonly transport: Transport, private readonly session: ApiSession | undefined) {}
+  private readonly signIn: ApiSignIn;
+  constructor(readonly config: Config, readonly store: StateStore, private readonly transport: Transport, private session: ApiSession | undefined) {
+    this.signIn = new ApiSignIn(transport, config.signInPollMs, async tokens => {
+      const next = ApiSession.fromLogin(config.dataDir, transport, tokens, this.session?.expectedUserId);
+      await this.session?.retire();
+      await next.save();
+      this.session = next;
+      this.lastFailure = null;
+    });
+  }
   run<T>(op: Operation, work: (source: ApiSource) => Promise<T>, expectedContext?: string): Promise<T> {
     if (this.closing) fail("BACKEND_UNAVAILABLE", "The server is shutting down.");
     const pending = this.execute(op, work, expectedContext);
@@ -49,22 +60,29 @@ export class ApiAccess implements Access<ApiSource> {
     return pending;
   }
   private async execute<T>(op: Operation, work: (source: ApiSource) => Promise<T>, expectedContext?: string): Promise<T> {
-    if (op.auth === "required" && !this.session) fail("AUTH_NOT_CONFIGURED", "Run `alza-mcp api-session login` before using auth=required.");
     op.meta.provider = "api";
-    let account = op.auth !== "anonymous" && !!this.session;
+    if (op.auth !== "anonymous" && !this.session) await op.waitFor(this.signIn.polled());
+    if (op.auth === "required" && !this.session) fail("AUTH_NOT_CONFIGURED", `No Alza account is signed in. ${await this.signInPrompt(op)}`);
+    const session = op.auth === "anonymous" ? undefined : this.session;
     const started = Date.now();
     try {
-      try { return await this.attempt(op, work, account, expectedContext); }
+      try { return await this.attempt(op, work, session, expectedContext); }
       catch (error) {
         const failure = failureOf(error);
-        if (account && (failure.code === "AUTH_REQUIRED" || failure.code === "AUTH_ACCOUNT_MISMATCH")) op.meta.auth.session_issue = { code: failure.code, message: failure.message };
-        if (!account || op.auth !== "preferred" || failure.code !== "AUTH_REQUIRED") throw error;
+        if (session && (failure.code === "AUTH_REQUIRED" || failure.code === "AUTH_ACCOUNT_MISMATCH")) op.meta.auth.session_issue = { code: failure.code, message: failure.message };
+        if (!session || failure.code !== "AUTH_REQUIRED") throw error;
+        await op.waitFor(this.signIn.polled());
+        const renewed = this.session !== session;
+        if (!renewed && op.auth === "required") fail("AUTH_REQUIRED", `${failure.message} ${await this.signInPrompt(op)}`, { upstream_status: failure.upstream_status });
         op.meta.attempts.push({ provider: "api", outcome: "failed", code: failure.code, duration_ms: Date.now() - started });
+        if (renewed) {
+          op.meta.auth.session_issue = null;
+          return await this.attempt(op, work, this.session, expectedContext);
+        }
         log.warn("access.auth_fallback", { request_id: op.id, provider: "api", code: failure.code, profile: "anonymous" });
-        if (expectedContext) fail("CONTEXT_CHANGED", "The account session expired. Start a new traversal.");
-        op.meta.warnings.push({ code: "AUTH_REQUIRED", message: "The configured API session expired. Public prices are being used." });
-        account = false;
-        return await this.attempt(op, work, account, expectedContext);
+        if (expectedContext && expectedContext !== ANONYMOUS_CONTEXT) fail("CONTEXT_CHANGED", "The account session expired. Start a new traversal.");
+        op.meta.warnings.push({ code: "AUTH_REQUIRED", message: `The Alza session expired, so these are public prices. ${await this.signInPrompt(op)}` });
+        return await this.attempt(op, work, undefined, expectedContext);
       }
     } catch (error) {
       const failure = failureOf(error, "api");
@@ -74,15 +92,20 @@ export class ApiAccess implements Access<ApiSource> {
       throw error;
     }
   }
-  private async attempt<T>(op: Operation, work: (source: ApiSource) => Promise<T>, account: boolean, expectedContext?: string): Promise<T> {
-    const session = account ? this.session! : undefined;
-    const context = session ? `account:${session.generation}` : "anonymous";
-    if (expectedContext && context !== expectedContext) fail("CONTEXT_CHANGED", "The account context changed. Start a new traversal.");
+  /** A failure to create the link must not hide the sign-in problem it was meant to solve. */
+  private async signInPrompt(op: Operation): Promise<string> {
+    try { return await op.waitFor(this.signIn.prompt()); }
+    catch (error) { op.check(); return `A sign-in link could not be created: ${failureOf(error).message}`; }
+  }
+  private async attempt<T>(op: Operation, work: (source: ApiSource) => Promise<T>, session: ApiSession | undefined, expectedContext?: string): Promise<T> {
+    const context = session ? `account:${session.generation}` : ANONYMOUS_CONTEXT;
     const started = Date.now();
     op.meta.cache = { hit: false, age_ms: 0 };
     op.meta.fetched_at = new Date().toISOString();
     op.meta.auth.state = "unverified";
     let token = session ? await op.step("api.session_token", {}, () => op.waitFor(session.accessToken())) : undefined;
+    // Checked after the token: a dead session falls back first, so an anonymous traversal can continue while signed out.
+    if (expectedContext && context !== expectedContext) fail("CONTEXT_CHANGED", "The account context changed. Start a new traversal.");
     // Alza can revoke an access token before its expiry; one refresh per operation tells that from an expired grant.
     let renewed = false;
     // An app token is a stateless credential: its own claims establish the account
@@ -142,6 +165,8 @@ export class ApiAccess implements Access<ApiSource> {
   }
   close(beforeRelease?: () => Promise<void>): Promise<void> {
     this.closing ??= (async () => {
+      // Closed first: operations may be waiting for its next poll.
+      await this.signIn.close();
       await Promise.allSettled([...this.active]);
       // An abandoned refresh may still persist a rotated token; it must land before the lease is released.
       await this.session?.settled();

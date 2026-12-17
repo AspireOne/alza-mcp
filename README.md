@@ -53,7 +53,7 @@ Use a Git-based Docker Compose application in Coolify. Coolify clones the select
 | Backend | How it reads Alza | Account sign-in |
 |---|---|---|
 | `browser` (default) | A persistent Patchright Chromium profile, with FlareSolverr and Byparr recovery. Typical calls take 4–20 seconds. | `session import` of browser cookies |
-| `api` | Alza's Android-app API over HTTP/2, without a browser. Typical calls take 0.1–1 second and use little memory. | `api-session login` |
+| `api` | Alza's Android-app API over HTTP/2, without a browser. Typical calls take 0.1–1 second and use little memory. | [A link in the chat](#optional-account-session) |
 
 The API backend has no browser fallback. If Alza changes or blocks its app interface, calls fail with `API_BLOCKED`, `API_REQUEST_REJECTED`, `API_CLIENT_REJECTED` or `SCHEMA_CHANGED`, and the message says to set `ALZA_BACKEND=browser`. Switching needs only that variable and a restart; each backend keeps its own sign-in in the data directory.
 
@@ -130,19 +130,15 @@ Use `auth: "preferred"` for normal data requests so configured account and compa
 | `preferred` | Uses the configured account when verified. May use anonymous access with an explicit warning if the login expires or cannot survive recovery. |
 | `required` | Must verify the configured account, including on cache hits. Never silently returns anonymous pricing. |
 
-Account sign-in depends on the [backend](#choose-a-backend). Both need the application stopped, which the data-directory lock enforces.
+Account sign-in depends on the [backend](#choose-a-backend).
 
-For the API backend, sign in through Alza's app login:
+On the API backend, you sign in from the chat while the server runs. When the session has expired, results contain a sign-in link: in a warning beside public prices with `preferred`, or in the error with `required`. Open the link on any device, sign in to Alza, check that the code matches, and confirm. Then tell the assistant to try again. The link works for 10 minutes, and every call returns the same one until then. While a link is open, signed-out calls can take up to 10 seconds longer, because they wait for the next check for your approval.
 
-```sh
-docker compose stop alza
-docker compose run --rm --no-deps -it alza api-session login --expected-user-id YOUR_NUMERIC_ID
-docker compose up -d alza
-```
+For the first sign-in on a new server, ask the assistant for a product with `auth: "required"`. The server keeps the account that approves this link and rejects any other account later. To switch accounts, stop the server, delete `api-session.json` from the data directory, and sign in again.
 
-The command prints a sign-in link. Open it in a desktop browser and sign in to Alza. The browser then fails to open an `alza://identity?code=…` link, because no app handles it; copy that link from the browser's developer console or network panel and paste it into the command. The command checks the account ID and stores a refreshable session in `api-session.json` in the data directory. The session refreshes itself; run the command again only when calls report `AUTH_REQUIRED`. Use one session per server: a refresh can rotate the token, so two servers sharing a copied session invalidate each other.
+The session refreshes itself when you use it. Use one session per server: a refresh can rotate the token, so two servers sharing a copied session invalidate each other.
 
-For the browser backend, import a browser session. The import validates the expected numeric account ID on Alza before atomically replacing the existing account. A failed validation leaves the previous account in place.
+For the browser backend, import a browser session with the application stopped, which the data-directory lock enforces. The import validates the expected numeric account ID on Alza before atomically replacing the existing account. A failed validation leaves the previous account in place.
 
 The portable import is a Playwright/Patchright storage-state JSON file containing Alza cookies and local storage. To export from a Chromium instance with an explicitly enabled, private CDP endpoint, build this repository and run:
 
@@ -206,7 +202,7 @@ File rotation keeps the active file and four archives (`alza.1.jsonl` through `a
 
 - **Docker Compose:** View live stderr with `docker compose logs -f alza`. Follow the persistent file across rotations with `docker compose exec alza tail -n 100 -F /data/logs/alza.jsonl`. Copy current and archived files to the current directory with `docker compose cp alza:/data/logs ./alza-logs`. Compose also rotates Docker's separate container logs for all three services, retaining up to three files per container with `max-size: 10m`. Those Docker logs can disappear when containers are replaced; use `/data/logs` for history across deployments.
 - **Coolify:** The application's **Logs** view shows container stderr. Persistent current and archived logs live under `/data/logs` in the application's existing data volume; read or copy them through the container terminal or the Docker host. Keep the same `/data` volume when redeploying.
-- **Local execution:** Read `ALZA_DATA_DIR/logs/alza.jsonl` or the launching terminal/MCP client's process logs. No stderr redirection is needed for file persistence. Stdout remains available for MCP stdio. File logging applies to the running server; `--help` and the offline sign-in commands do not initialize it.
+- **Local execution:** Read `ALZA_DATA_DIR/logs/alza.jsonl` or the launching terminal/MCP client's process logs. No stderr redirection is needed for file persistence. Stdout remains available for MCP stdio. File logging applies to the running server; `--help` and `session import` do not initialize it.
 
 At the default `info` level, `request.started` and `request.completed` identify each tool call by `request_id`, including invalid input, partial results, errors, cache use, provider attempts and total duration. HTTP logs include status and disconnects; `http_request_id` links them to tool calls. `step.started` and `step.completed` pair by `step_id` and record queue waits, browser preparation, network attempts, detail hydration, research execution, solver commands and cleanup. Durations use milliseconds. Nested step durations overlap; do not add them together. `challenge.detected`, `challenge.solved` and `challenge.unresolved` distinguish a detected verification page from recovery success or exhaustion. The provider identifies the browser, FlareSolverr or Byparr used; solver internals are outside this server's visibility. Logs omit tool arguments, query strings, cookies, response bodies and raw browser errors.
 
