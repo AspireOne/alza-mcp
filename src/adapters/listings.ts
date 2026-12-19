@@ -4,6 +4,8 @@ import { fail } from "../infra/failure.js";
 import { alzaUrl, productId } from "../infra/urls.js";
 import { htmlDocument, text, type HtmlSource } from "./html.js";
 
+export const PRICE_NOT_SET = "Cena nebyla stanovena";
+
 export function money(value: unknown): string | null {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value < 0) return null;
@@ -76,7 +78,8 @@ export function listings(html: HtmlSource, signedIn = false): Listing[] {
     const offers: Offer[] = amount ? [{ ...offer(amount, displayed, conditional ? "conditional" : "effective", conditional ? [priceTitle] : appliedConditions), ...(promotion ? { promotion } : {}) }] : [];
     if (comparison) offers.push(comparison);
     offers.push(...promotionalOffers($, card, 'CZK', appliedConditions));
-    if (!amount && card.find(".price").length && card.find(".price").text().trim()) fail("PARSE_ERROR", "The price of an Alza listing could not be parsed.");
+    const priceNotSet = text(card.find(".price .ads-pb--no-price .js-secondary-price").text()) === PRICE_NOT_SET;
+    if (!amount && !priceNotSet && card.find(".price").length && card.find(".price").text().trim()) fail("PARSE_ERROR", "The price of an Alza listing could not be parsed.");
     const ratingRaw = text(card.find(".star-rating-block__value").text());
     const countRaw = text(card.find(".star-rating-block__count").text()).replace(/[^\d]/g, "");
     result.push({ id, code: card.attr("data-code") ?? null, name: text(link.text()), url, image: card.find("img").first().attr("src") ?? null,

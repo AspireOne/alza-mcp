@@ -6,7 +6,7 @@ import { log } from "../infra/logger.js";
 import { alzaUrl, productId } from "../infra/urls.js";
 import { blockText, text } from "./html.js";
 import { SORT_CODES } from "./catalog.js";
-import { CONDITION_PATTERN, couponFromTitle, membershipReference, money, offer } from "./listings.js";
+import { CONDITION_PATTERN, couponFromTitle, membershipReference, money, offer, PRICE_NOT_SET } from "./listings.js";
 
 // commodityWears and availabilityType values from the app's filter model.
 export const CONDITION_WEARS = { new: [0], opened: [2], used: [1, 3] } as const;
@@ -102,6 +102,8 @@ export function appOffers(item: { priceInfoV3: z.infer<typeof priced.priceInfoV3
   // The secondary price names the primary's VAT basis; without it a company account's basis is unproven.
   const vat: Offer["vat"] = /bez DPH/i.test(prefix) ? "included" : /s DPH/i.test(prefix) ? "excluded" : signedIn ? "unknown" : "included";
   const amount = money(tag.primaryPriceNoCurrency) ?? money(tag.primaryPrice);
+  if (!amount && tag.primaryPriceNoCurrency === null && tag.primaryPrice === PRICE_NOT_SET
+    && !tag.secondaryPrice && !tag.comparePrice && !tag.priceSave && !item.cashBackItems?.length) return [];
   if (!amount) fail("SCHEMA_CHANGED", `Alza's app price could not be read. ${SWITCH_HINT}`);
   result.push({ ...offer(amount, tag.primaryPrice, conditional ? "conditional" : primaryKind, conditional ? [header] : applied), vat, ...(promotion ? { promotion } : {}) });
   if (tag.secondaryPrice) {

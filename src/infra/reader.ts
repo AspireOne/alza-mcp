@@ -7,7 +7,7 @@ export interface Document {
   status: number | null;
   headers: Record<string, string>;
 }
-export type DetailSection = "description" | "specifications" | "variants";
+export type DetailSection = "description" | "specifications" | "variants" | "documents";
 /** What shared research logic needs from any backend's per-operation data access. */
 export interface Source {
   readonly provider: Provider;

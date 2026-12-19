@@ -26,3 +26,17 @@ it('preserves sub-cent account prices separately from the displayed rounded amou
     { amount: '515.00', kind: 'reference', conditions: ['Bez členství'] },
   ] });
 });
+
+it('retains a listing whose storefront price has not been set', () => {
+  const html = '<div class="browsingitem" data-id="42"><a class="name" href="/item-d42.htm">Item</a><div class="price"><span class="ads-pb--no-price"><span class="js-secondary-price">Cena nebyla stanovena</span></span><a>Hlídat</a></div></div>';
+  expect(listings(html)[0]).toMatchObject({ id: 42, offers: [] });
+  expect(() => listings(html.replace('Cena nebyla stanovena', 'Neznámá cena'))).toThrow(/price/);
+});
+
+it('does not present the structured zero placeholder as a product price', () => {
+  const html = '<script>var _pageData={"isUserLogged":false,"data":{"cid":42}};</script><script type="application/ld+json">{"@type":"Product","name":"Item","offers":{"price":0,"priceCurrency":"","priceSpecification":[{"price":0,"valueAddedTaxIncluded":true}]}}</script><div class="js-price-detail__main-price-box-wrapper"><span class="ads-pb--no-price"><span class="js-secondary-price">Cena nebyla stanovena</span></span></div>';
+  const product = parseProduct(html, 'https://www.alza.cz/item-d42.htm', 42, false, ['offers']);
+  expect(product.sections.offers).toEqual({ state: 'not_provided' });
+  const conflicting = parseProduct(html.replace('"price":0,', '"price":500,'), 'https://www.alza.cz/item-d42.htm', 42, false, ['offers']);
+  expect(conflicting.sections.offers).toMatchObject({ state: 'failed', error: { code: 'PRICE_CONFLICT' } });
+});

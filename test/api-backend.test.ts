@@ -137,6 +137,39 @@ describe('API backend research', () => {
     expect(data.products[0]).toMatchObject({ id: 13348053, offers: [{ kind: 'effective', amount: '6999.00' }, { kind: 'conditional', amount: '5599.00', promotion: { type: 'coupon', code: 'ALZADNY20' } }] });
     expect(await h.research.call('search_products', { category_id: 18857353, filters: { facets: [{ id: 17767, values: ['17767-1'] }] } })).toMatchObject({ status: 'error', error: { code: 'UNSUPPORTED_FILTER' } });
   });
+  it('keeps unavailable listings and products whose price has not been set', async () => {
+    const h = await backend(async url => {
+      if (!url.pathname.endsWith('/v2/products') && !url.pathname.startsWith('/api/router/')) return undefined;
+      const listing = url.pathname.endsWith('/v2/products');
+      const response = await fixture(listing ? 'listing' : 'product-13458454');
+      const item = listing ? response.data[0] : response.data;
+      item.avail = 'Momentálně nedostupné';
+      item.priceInfoV3.mainPriceTag = {
+        ...item.priceInfoV3.mainPriceTag,
+        primaryPrice: 'Cena nebyla stanovena', primaryPriceNoCurrency: null, secondaryPrice: null,
+        secondaryPricePrefix: null, comparePrice: null, headerText: null, priceSave: null,
+        priceType: 0, priceGroupType: 0,
+      };
+      item.cashBackItems = [];
+      return response;
+    });
+    const listing = okData(await h.research.call('search_products', { category_id: 18857353 }));
+    expect(listing.products[0]).toMatchObject({ id: 13348053, availability: 'Momentálně nedostupné', offers: [] });
+    const product = okData(await h.research.call('get_product', { product_id: 13458454, sections: ['offers'] }));
+    expect(product.sections.offers).toEqual({ state: 'not_provided' });
+  });
+  it('rejects an unrecognized non-numeric price', async () => {
+    const h = await backend(async url => {
+      if (!url.pathname.endsWith('/v2/products')) return undefined;
+      const response = await fixture('listing');
+      response.data[0].priceInfoV3.mainPriceTag.primaryPrice = 'Neznámá cena';
+      response.data[0].priceInfoV3.mainPriceTag.primaryPriceNoCurrency = null;
+      return response;
+    });
+    expect(await h.research.call('search_products', { category_id: 18857353 })).toMatchObject({
+      status: 'error', error: { code: 'SCHEMA_CHANGED' },
+    });
+  });
   it('reports hubs and category-scoped text search explicitly', async () => {
     const h = await backend(async url => url.pathname.endsWith('/v1/category/18857353') ? { ...(await fixture('category-18857353')), ltp: true } : undefined);
     expect(await h.research.call('search_products', { category_id: 18857353 })).toMatchObject({ status: 'error', error: { code: 'CATEGORY_NOT_LISTABLE', suggested_categories: expect.arrayContaining([expect.objectContaining({ id: expect.any(Number) })]) } });

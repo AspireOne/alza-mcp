@@ -209,6 +209,7 @@ async function hydrateDetail(page: Page, remaining: () => number, op: Operation,
   const parametersNeeded = sections.includes("specifications");
   const descriptionNeeded = sections.includes("description");
   const variantsNeeded = sections.includes("variants");
+  const documentsNeeded = sections.includes("documents");
   // Tabs trigger the same read-only requests used by the storefront. Preserve both loaded sections.
   const tabs = [...(parametersNeeded ? ["#hlTabParameters"] : []), ...(descriptionNeeded ? ['a[href="#description"]'] : [])];
   for (const selector of tabs) {
@@ -223,6 +224,14 @@ async function hydrateDetail(page: Page, remaining: () => number, op: Operation,
     const description = document.querySelector("#descAnnotation");
     return (!parametersNeeded || !params || !!params.querySelector(".param, table, [class*=parameter]")) && (!descriptionNeeded || !description || !!description.textContent?.trim());
   }, { parametersNeeded, descriptionNeeded }, { timeout: Math.min(remaining(), 5000) })).catch(() => {});
+  if (documentsNeeded) {
+    const tab = page.locator("#hlTabDiscussionPosts").first();
+    if (await tab.count()) {
+      await op.step("browser.detail_tab", { selector: "#hlTabDiscussionPosts" }, () => tab.click({ timeout: Math.min(remaining(), 3000) })).catch(() => {});
+      await op.step("browser.detail_documents", {}, () => page.locator('#discussionPosts [data-react-client-component="manualsList"][data-manuals-list-api-url]').first()
+        .waitFor({ state: "attached", timeout: Math.min(remaining(), 5000) })).catch(() => {});
+    }
+  }
   if (!variantsNeeded) return;
   const selectors = page.locator('[data-testid="detailVariantSelectComponentOpenOptionsButton"]');
   const readLabels = () => op.step("browser.variant_controls", {}, () => selectors.evaluateAll(nodes => nodes.map(node => (node as HTMLElement).innerText)));

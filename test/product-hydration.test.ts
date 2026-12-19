@@ -23,7 +23,10 @@ const html = `<script>var _pageData={"isUserLogged":false,"data":{"cid":42,"hasV
 <div id="parameters"></div><div id="descAnnotation"></div>
 <button data-testid="detailVariantSelectComponentOpenOptionsButton" onclick="document.body.dataset.variantsOpened='true';document.querySelector('#variantOptions').innerHTML='<div role=listbox><div role=option aria-selected=true>Black</div></div>'">Colour</button><div id="variantOptions"></div>`;
 
-async function harness(pageHtml = html) {
+async function harness(pageHtml = html, manualsResponse: unknown = {
+  self: { href: 'https://webapi.alza.cz/api/commodity/v1/42/manuals' },
+  manuals: [{ name: 'User manual.pdf', self: { href: 'https://fileserver.alza.cz/manuals/42/user-manual.pdf' } }],
+}) {
   const directory = await mkdtemp(join(tmpdir(), 'alza-product-hydration-'));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const config = configFromEnv({ ALZA_DATA_DIR: directory, ALZA_HEADLESS: 'true' });
@@ -35,6 +38,7 @@ async function harness(pageHtml = html) {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/reviewStats')) return route.fulfill({ json: { self: { href: 'https://webapi.alza.cz/api/catalog/v2/commodities/42/reviewStats' }, ratingAverage: null, ratingCount: 0, reviewCount: 0, reviewCountTooltip: 'Written reviews including foreign reviews', ratings: [], complaint: null } });
+    if (url.pathname.endsWith('/manuals')) return route.fulfill({ json: manualsResponse, headers: { 'Access-Control-Allow-Origin': 'https://www.alza.cz', 'Access-Control-Allow-Credentials': 'true' } });
     if (url.pathname.includes('-d42.htm')) productNavigations++;
     await route.fulfill({ contentType: 'text/html', body: pageHtml });
   });
@@ -98,6 +102,41 @@ it('retains downloads loaded by the parameters tab in a documents-only request',
   const h = await harness(downloads);
   expect(await h.research.call('get_product', { product_id: 42, sections: ['documents'] })).toMatchObject({ status: 'ok', data: { sections: { documents: { state: 'available', data: expect.arrayContaining([{ url: 'https://www.alza.cz/specifications.pdf', title: 'Specifications' }, { url: 'https://www.alza.cz/manual.pdf', title: 'Manual' }]) } } } });
   expect(h.captures.at(-1)).not.toContain('data-variants-opened');
+}, 30_000);
+
+it('loads the discussion tab manuals and retains other document links', async () => {
+  const page = html + `<a id="hlTabDiscussionPosts" href="#discussionPosts" onclick="setTimeout(() => { document.querySelector('#discussionPosts').innerHTML = '<div data-react-client-component=manualsList data-commodity-id=42 data-manuals-list-api-url=https://webapi.alza.cz/api/commodity/v1/42/manuals></div>' }, 100)">Discussion</a><div id="discussionPosts"></div>`;
+  const h = await harness(page);
+  expect(await h.research.call('get_product', { product_id: 42, sections: ['documents'] })).toMatchObject({
+    status: 'ok', data: { sections: { documents: { state: 'available', data: expect.arrayContaining([
+      { url: 'https://www.alza.cz/manual.pdf', title: 'Manual' },
+      { url: 'https://fileserver.alza.cz/manuals/42/user-manual.pdf', title: 'User manual.pdf' },
+    ]) } } },
+  });
+}, 30_000);
+
+it('fails only the documents section when the manuals response has the wrong product identity', async () => {
+  const page = html + `<a id="hlTabDiscussionPosts" href="#discussionPosts" onclick="document.querySelector('#discussionPosts').innerHTML = '<div data-react-client-component=manualsList data-commodity-id=42 data-manuals-list-api-url=https://webapi.alza.cz/api/commodity/v1/42/manuals></div>'">Discussion</a><div id="discussionPosts"></div>`;
+  const h = await harness(page, { self: { href: 'https://webapi.alza.cz/api/commodity/v1/99/manuals' }, manuals: [] });
+  expect(await h.research.call('get_product', { product_id: 42, sections: ['offers', 'documents'] })).toMatchObject({
+    status: 'partial', data: { sections: { offers: { state: 'available' }, documents: { state: 'failed', error: { code: 'SCHEMA_CHANGED' } } } },
+  });
+}, 30_000);
+
+it('reports no documents when the discussion tab has no manuals', async () => {
+  const page = html.replace('<a href=https://www.alza.cz/manual.pdf>Manual</a>', '') + `<a id="hlTabDiscussionPosts" href="#discussionPosts" onclick="document.querySelector('#discussionPosts').innerHTML = '<div data-react-client-component=manualsList data-commodity-id=42 data-manuals-list-api-url></div>'">Discussion</a><div id="discussionPosts"></div>`;
+  const h = await harness(page);
+  expect(await h.research.call('get_product', { product_id: 42, sections: ['documents'] })).toMatchObject({
+    status: 'ok', data: { sections: { documents: { state: 'not_provided' } } },
+  });
+}, 30_000);
+
+it('reports incomplete documents when the discussion tab fails to load', async () => {
+  const page = html + '<a id="hlTabDiscussionPosts" href="#discussionPosts">Discussion</a><div id="discussionPosts"></div>';
+  const h = await harness(page);
+  expect(await h.research.call('get_product', { product_id: 42, sections: ['offers', 'documents'] })).toMatchObject({
+    status: 'partial', data: { sections: { offers: { state: 'available' }, documents: { state: 'failed', error: { code: 'SECTION_INCOMPLETE' } } } },
+  });
 }, 30_000);
 
 it('hydrates tabs and variant controls inside closed shadow roots', async () => {
