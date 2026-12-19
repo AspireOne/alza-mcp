@@ -213,11 +213,11 @@ Only `www.alza.cz` is supported. Old CDP attachment, locale switching, pickup to
 For local Node.js development:
 
 ```sh
-npm ci --ignore-scripts
-npx patchright install --with-deps chromium
-npm run typecheck
-npm test
-npm run build
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm exec patchright install --with-deps chromium
+pnpm typecheck
+pnpm test
+pnpm build
 xvfb-run -a node dist/index.js
 ```
 

@@ -13,7 +13,7 @@ labels: endpoint-broken
 - [ ] `get_category`
 - [ ] `get_session_status`
 
-**Output of `npm run validate:api`**
+**Output of `pnpm validate:api`**
 
 ```
 <!-- paste here -->

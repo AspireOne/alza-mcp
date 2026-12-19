@@ -12,19 +12,20 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [24]
+        node-version: [26]
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run typecheck
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm typecheck
       - run: node node_modules/patchright/cli.js install --with-deps chromium
-      - run: npm test
-      - run: npm run build
-      - run: npm audit
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit
       - run: docker build -t alza-mcp:ci .
       - run: docker run --rm alza-mcp:ci --help
       - run: docker build --target validation -t alza-mcp:validation .

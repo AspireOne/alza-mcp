@@ -1,10 +1,12 @@
-FROM node:24-bookworm@sha256:6449e19d8184d84062525b6a7524def03146c2cb04a7f08b076680d0e8e4240a AS build
+FROM node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be AS build
+COPY --from=ghcr.io/pnpm/pnpm:12.30.1@sha256:3124aecab7198bf53e203bad0cb9bb21e07840bffaad6482737bc7ec28c4a448 /opt/pnpm /opt/pnpm
+ENV PATH="/opt/pnpm:$PATH"
 WORKDIR /app
-COPY --chmod=644 package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+COPY --chmod=644 package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY --chmod=644 tsconfig.json ./
 COPY --chown=node:node src ./src
-RUN npm run build
+RUN pnpm build
 
 FROM build AS validation
 COPY --chown=node:node scripts/validate-api.ts scripts/validation-report.ts ./scripts/
@@ -12,12 +14,12 @@ USER node
 ENTRYPOINT ["node", "--import", "tsx", "scripts/validate-api.ts"]
 
 FROM build AS production-dependencies
-RUN npm prune --omit=dev --ignore-scripts
+RUN pnpm prune --prod --ignore-scripts
 
-FROM node:24-bookworm@sha256:6449e19d8184d84062525b6a7524def03146c2cb04a7f08b076680d0e8e4240a
+FROM node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
 ENV NODE_ENV=production PLAYWRIGHT_BROWSERS_PATH=/opt/browsers ALZA_DATA_DIR=/data PORT=3000
 WORKDIR /app
-COPY --from=production-dependencies --chmod=644 /app/package.json /app/package-lock.json ./
+COPY --from=production-dependencies --chmod=644 /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth tini \
     && node node_modules/patchright/cli.js install --with-deps chromium \

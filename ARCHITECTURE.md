@@ -22,7 +22,7 @@ Recovery repeats a read operation through an eligible provider. A 120-second ope
 
 Solvers can return synthetic HTTP 200 and HTML wrappers around JSON. The adapter validates challenge markers and payload schemas instead of treating the solver status as Alza's original HTTP status. Recovery renderers cannot always prove selected filter state or hydrate all lazy product sections. Such limitations are explicit errors or failed sections, never unfiltered successful results.
 
-The dependency versions are fixed in [package-lock.json](package-lock.json), [Dockerfile](Dockerfile) and [compose.yaml](compose.yaml). Upgrade a browser package and its installed binary together; keep provider contract tests and live probes in the same change.
+The dependency versions are fixed in [pnpm-lock.yaml](pnpm-lock.yaml), [Dockerfile](Dockerfile) and [compose.yaml](compose.yaml). Upgrade a browser package and its installed binary together; keep provider contract tests and live probes in the same change.
 
 ## Identity and state boundaries
 

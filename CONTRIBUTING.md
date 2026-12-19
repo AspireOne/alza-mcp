@@ -5,10 +5,10 @@ Start with the [setup instructions](README.md#configuration-and-local-developmen
 Run the required checks after the final change:
 
 ```sh
-npm run typecheck
-npm test
-npm run build
-npm audit
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm audit
 ```
 
 Tests use real application collaborators and MCP transports where practical. Replace only browser, API-transport or network boundaries to force challenge, expiration, pagination and schema failures. Preserve source values and test meaningful distinctions: no results versus failed parsing, public versus conditional prices, rating count versus review count, and partial versus exhausted traversal.
@@ -17,7 +17,7 @@ New upstream behavior belongs in `src/adapters`; provider lifetime and authentic
 
 ## Local Docker stack
 
-Use Linux, Docker Compose 2.24.4 or newer, and Node 24. The local override runs the production Dockerfile, headed Chromium under Xvfb, and both pinned recovery services. It isolates the project as `alza-mcp-local`, uses the `alza-mcp:local` application image, and retains its own `alza-data` volume across `down` and `up`. The application is published on loopback port 3001. Recovery services bind only to loopback, on ports 8191 and 8192, so the native comparison can use the same services.
+Use Linux, Docker Compose 2.24.4 or newer, and Node 26. The local override runs the production Dockerfile, headed Chromium under Xvfb, and both pinned recovery services. It isolates the project as `alza-mcp-local`, uses the `alza-mcp:local` application image, and retains its own `alza-data` volume across `down` and `up`. The application is published on loopback port 3001. Recovery services bind only to loopback, on ports 8191 and 8192, so the native comparison can use the same services.
 
 ```sh
 node scripts/local-stack.mjs status
@@ -34,11 +34,11 @@ For resource comparisons, set `ALZA_MEMORY_LIMIT`, `FLARESOLVERR_MEMORY_LIMIT` a
 
 `up` builds and waits for local container health, then checks `/healthz`; this confirms local readiness, not a valid Alza login. `validate` builds the Docker validation target and runs a signed-in smoke check through `localhost` in the application's network namespace, using the same configured port as native clients. This preserves Host-header validation without publishing another port. It calls all six tools once, with one search page and one review page, and checks product sections without following cursors. Reports accumulate in `.artifacts/local-stack/reports/smoke.jsonl`, readable by the invoking user. Validation does not mount the browser profile or restart the application. Product retirement or catalogue changes can still require changing the validator's test fixtures.
 
-Use `node scripts/local-stack.mjs logs` for recent and following stack logs, `status` for container state, and `down` to stop the entire local stack while retaining the account volume. The same commands are available through `npm run stack:local -- <command>` or `pnpm stack:local <command>`.
+Use `node scripts/local-stack.mjs logs` for recent and following stack logs, `status` for container state, and `down` to stop the entire local stack while retaining the account volume. The same commands are available through `pnpm stack:local <command>`.
 
 ### Native comparison
 
-Install the [local browser and dependencies](README.md#configuration-and-local-development) first. The native commands compile the source with the installed TypeScript compiler directly; a global npm executable is unnecessary. They use the same private bearer token and account seed as the Docker commands, but retain a separate profile in `.artifacts/native-state`. They do not copy an existing managed profile.
+Install the [local browser and dependencies](README.md#configuration-and-local-development) first. The native commands compile the source with the installed TypeScript compiler directly; a global TypeScript executable is unnecessary. They use the same private bearer token and account seed as the Docker commands, but retain a separate profile in `.artifacts/native-state`. They do not copy an existing managed profile.
 
 ```sh
 node scripts/local-stack.mjs native-import
@@ -73,19 +73,19 @@ The client reads the existing private local bearer token, checks the advertised 
 
 ## Live verification
 
-The live validator calls the actual MCP tool interface and checks semantic results. Use `npm run validate:smoke` for one bounded call per tool. The default `validate:api` additionally follows a test category and a product's reviews to completion; its traffic depends on the current upstream result counts. It writes metadata-only JSONL under `.artifacts`; reports contain no review bodies or account cookies.
+The live validator calls the actual MCP tool interface and checks semantic results. Use `pnpm validate:smoke` for one bounded call per tool. The default `validate:api` additionally follows a test category and a product's reviews to completion; its traffic depends on the current upstream result counts. It writes metadata-only JSONL under `.artifacts`; reports contain no review bodies or account cookies.
 
 Against the local source tree:
 
 ```sh
-xvfb-run -a npm run validate:api
-ALZA_BACKEND=api npm run validate:api
+xvfb-run -a pnpm validate:api
+ALZA_BACKEND=api pnpm validate:api
 ```
 
 Against the deployed server:
 
 ```sh
-ALZA_MCP_URL=https://your-alza-domain.example/mcp npm run validate:api
+ALZA_MCP_URL=https://your-alza-domain.example/mcp pnpm validate:api
 ```
 
 Set `ALZA_MCP_TOKEN` through a private environment or secret manager. Optional `ALZA_TEST_CATEGORY`, `ALZA_TEST_PRODUCT`, and `ALZA_TEST_AUTH` select the test data and authentication policy. Defaults use an SSD category and a reviewed Samsung SSD. When changing the API backend, also compare its results with the browser backend's for the same calls; the [documented differences](README.md#choose-a-backend) are the only expected ones. Use `required` to test the configured account. Product retirement or catalogue changes may require updating those test IDs; an empty or partial response is a failed check.
@@ -96,7 +96,7 @@ The Docker `validation` target includes the validator and its development depend
 
 ## Home-server acceptance trial
 
-Run `npm run validate:soak` with `ALZA_MCP_URL` pointing to the actual home deployment. The default trial lasts seven days and samples one data operation every 30 minutes. Its acceptance rule requires at least 200 calls and at least 99% successful, semantically valid responses across a full seven days. Failures remain in the report even when a later call succeeds.
+Run `pnpm validate:soak` with `ALZA_MCP_URL` pointing to the actual home deployment. The default trial lasts seven days and samples one data operation every 30 minutes. Its acceptance rule requires at least 200 calls and at least 99% successful, semantically valid responses across a full seven days. Failures remain in the report even when a later call succeeds.
 
 `ALZA_SOAK_INTERVAL_MS`, `ALZA_SOAK_DURATION_MS`, and `ALZA_VALIDATION_REPORT` allow a shorter diagnostic run or a separate report path. A shortened run cannot pass seven-day acceptance. Keep the client process supervised for the whole trial; inspect authentication, challenge recovery, memory growth and restart behavior alongside the numerical result. A source-tree smoke test is not evidence that the home server passed this trial.
 
