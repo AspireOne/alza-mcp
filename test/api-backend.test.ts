@@ -146,12 +146,14 @@ describe('API backend research', () => {
 });
 
 describe('app API mappings', () => {
-  it('links parameter, condition and product-line variants to their product IDs', async () => {
-    const section = variantsSection(parse(variantsSchema, await fixture('variants'), 'variants')) as any;
+  it.each([true, false])('links all variant kinds with product-line descriptions present: %s', async hasDescriptions => {
+    const raw = await fixture('variants');
+    if (!hasDescriptions) delete raw.productLineDescriptions;
+    const section = variantsSection(parse(variantsSchema, raw, 'variants')) as any;
     expect(section.data.groups.map((g: any) => [g.kind, g.label, g.options.map((o: any) => [o.product_id, o.selected])])).toEqual([
       ['parameter', 'Velikost', [[7191519, true], [12662568, false]]],
       ['condition', null, [[9682835, false], [12298425, false], [12381430, true]]],
-      ['product_line', 'KRUPS Serenity', [[13348053, true], [13348054, false]]],
+      ['product_line', hasDescriptions ? 'KRUPS Serenity' : null, [[13348053, true], [13348054, false]]],
     ]);
   });
   it('keeps navigation categories whose URLs are bare landing slugs', () => {

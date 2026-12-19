@@ -80,7 +80,7 @@ export const variantsSchema = z.object({
   ...Object.fromEntries(VARIANT_KINDS.map(kind => [kind, z.array(variantGroup).nullable()])) as Record<typeof VARIANT_KINDS[number], z.ZodNullable<z.ZodArray<typeof variantGroup>>>,
   wearVariants: z.array(wearVariant).nullable(),
   productLines: z.array(productLine).nullable(),
-  productLineDescriptions: z.array(z.object({ name: z.string() }).passthrough()).nullable(),
+  productLineDescriptions: z.array(z.object({ name: z.string() }).passthrough()).nullish(),
 }).passthrough();
 
 export function sortsOf(raw: z.infer<typeof sortList> | null): Sort[] {
