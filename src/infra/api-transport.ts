@@ -1,9 +1,10 @@
 import { connect, constants, type ClientHttp2Session } from "node:http2";
 import { fail, FailureError } from "./failure.js";
+import { STATIC_ORIGIN } from "./urls.js";
 
 // Cloudflare rejects Node's HTTP/1.1 TLS fingerprint for app-identified
 // requests but accepts its HTTP/2 client, so the API backend speaks HTTP/2 only.
-const ALLOWED_HOSTS = new Set(["www.alza.cz", "webapi.alza.cz", "identity.alza.cz", "m.alza.cz"]);
+const ALLOWED_HOSTS = new Set(["www.alza.cz", "webapi.alza.cz", "identity.alza.cz", "m.alza.cz", new URL(STATIC_ORIGIN).hostname]);
 const MAX_REDIRECTS = 3;
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const SESSION_IDLE_MS = 60_000;

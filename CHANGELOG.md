@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `get_session_status` reports `backend` on both backends.
 
 ### Fixed
+- Product descriptions load again on the browser backend after Alza renamed the description tab.
+- Apple product descriptions are complete on both backends.
+- Promotions such as "Mega výprodej" can be listed. The browser backend rejected them, and the API backend returned no products.
 - Like-new ("Zánovní") listings report their condition.
 - On the API backend, paging through public results works while the account session is expired.
 - Early failures name the configured backend as the provider.

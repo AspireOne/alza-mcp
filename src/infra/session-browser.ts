@@ -211,7 +211,8 @@ async function hydrateDetail(page: Page, remaining: () => number, op: Operation,
   const variantsNeeded = sections.includes("variants");
   const documentsNeeded = sections.includes("documents");
   // Tabs trigger the same read-only requests used by the storefront. Preserve both loaded sections.
-  const tabs = [...(parametersNeeded ? ["#hlTabParameters"] : []), ...(descriptionNeeded ? ['a[href="#description"]'] : [])];
+  // Opening the parameters hides the description, which loads only while visible, so its tab comes last.
+  const tabs = [...(parametersNeeded ? ["#hlTabParameters"] : []), ...(descriptionNeeded ? ["#popisx"] : [])];
   for (const selector of tabs) {
     const link = page.locator(selector).first();
     if (!await link.count()) continue;
@@ -222,8 +223,19 @@ async function hydrateDetail(page: Page, remaining: () => number, op: Operation,
   if (parametersNeeded || descriptionNeeded) await op.step("browser.detail_sections", {}, () => page.waitForFunction(({ parametersNeeded, descriptionNeeded }) => {
     const params = document.querySelector("#parameters");
     const description = document.querySelector("#descAnnotation");
-    return (!parametersNeeded || !params || !!params.querySelector(".param, table, [class*=parameter]")) && (!descriptionNeeded || !description || !!description.textContent?.trim());
+    return (!parametersNeeded || !params || !!params.querySelector(".param, table, [class*=parameter]")) && (!descriptionNeeded || !description || !!description.textContent?.trim() ||
+      [...description.querySelectorAll("*")].some(host => [...host.shadowRoot?.children ?? []].some(node => !node.matches("style, script, link") && !!node.textContent?.trim())));
   }, { parametersNeeded, descriptionNeeded }, { timeout: Math.min(remaining(), 5000) })).catch(() => {});
+  // Serialized HTML omits shadow roots, which hold the whole description of Apple products.
+  if (descriptionNeeded) await page.evaluate(() => {
+    for (const host of document.querySelectorAll("#descAnnotation *")) {
+      if (!host.shadowRoot) continue;
+      const copy = document.createElement("template");
+      copy.innerHTML = host.shadowRoot.innerHTML;
+      for (const node of copy.content.querySelectorAll("style, script, link")) node.remove();
+      host.append(copy.content);
+    }
+  });
   if (documentsNeeded) {
     const tab = page.locator("#hlTabDiscussionPosts").first();
     if (await tab.count()) {

@@ -9,6 +9,7 @@ import type { StateStore } from "./state.js";
 import { APP_USER_AGENT, ApiSession } from "./api-session.js";
 import { ApiSignIn } from "./api-sign-in.js";
 import type { RawResponse, Transport } from "./api-transport.js";
+import { STATIC_ORIGIN } from "./urls.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANONYMOUS_USER_ID = -1;
@@ -117,7 +118,7 @@ export class ApiAccess implements Access<ApiSource> {
         headers: {
           "user-agent": APP_USER_AGENT, accept: format === "json" ? "application/json" : "text/html", "accept-language": "cs-CZ,cs;q=0.9",
           "balancer-guid": session?.visitorId ?? this.anonymousVisitor, "x-correlation-id": randomUUID(),
-          ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }),
+          ...(token && new URL(url).origin !== STATIC_ORIGIN ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
       });
       const exchange = async () => {

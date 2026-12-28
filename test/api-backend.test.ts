@@ -170,6 +170,39 @@ describe('API backend research', () => {
       status: 'error', error: { code: 'SCHEMA_CHANGED' },
     });
   });
+  it('lists a promotion as the root category narrowed by its type', async () => {
+    const h = await backend(async url => {
+      if (!url.pathname.endsWith('/v1/category/18922027')) return url.pathname.endsWith('/v3/params/1') ? fixture('facets-18857353') : undefined;
+      const raw = await fixture('category-18857353');
+      return { ...raw, cat_name: 'Mega výprodej', current: { ...raw.current, id: 18922027, url: 'https://www.alza.cz/e50.htm', cat_type: 'ACTION', cat_type_id: 50 } };
+    });
+    expect(okData(await h.research.call('get_category', { category_id: 18922027 }))).toMatchObject({ id: 18922027, listing_supported: true });
+    expect(h.transport.requests.at(-1)!.url.search).toContain('type=ACTION&typeId=50');
+    okData(await h.research.call('search_products', { category_id: 18922027 }));
+    const request = h.transport.requests.at(-1)!;
+    expect(request.url.searchParams.get('categoryId')).toBe('1');
+    expect(JSON.parse(request.init.body!).filterParameters).toMatchObject({ id: 1, type: 'ACTION', typeId: 50 });
+  });
+  it('follows an embedded Apple description without sending the account token to the static host', async () => {
+    const folder = 'https://image.alza.cz/Foto/or/pp/apple/iphone', descPageUrl = 'https://m.alza.cz/descriptionpage?cCode=X';
+    const html = (body: string) => ({ status: 200, body: `<!DOCTYPE html><html><body>${body}</body></html>` });
+    const load = async (dataFolder: string, content: string) => {
+      const h = await backend(async url => {
+        if (url.pathname.startsWith('/api/router/')) { const raw = await fixture('product-13458454'); return { ...raw, data: { ...raw.data, descPageUrl } }; }
+        if (url.hostname === 'm.alza.cz') return html(`<div class="commodity-description"><div id="apple-pdp" data-folder="${dataFolder}">&nbsp;</div></div>`);
+        if (url.href === `${folder}/index-cz.html`) return html(content);
+        return undefined;
+      });
+      return { h, result: await h.research.call('get_product', { product_id: 13458454, sections: ['description'], auth: 'required' }) };
+    };
+    const { h, result } = await load(folder, '<style>p{}</style><p>Prostě dál.</p>');
+    expect(okData(result).sections.description.data.full_text).toBe('Prostě dál.');
+    const sent = (host: string) => h.transport.requests.find(r => r.url.hostname === host)!.init.headers;
+    expect(sent('m.alza.cz')).toHaveProperty('authorization');
+    expect(sent('image.alza.cz')).not.toHaveProperty('authorization');
+    expect((await load(folder, '')).result).toMatchObject({ status: 'partial', errors: [{ code: 'SECTION_INCOMPLETE' }] });
+    expect((await load('https://example.com/iphone', '')).result).toMatchObject({ status: 'partial', errors: [{ code: 'SCHEMA_CHANGED' }] });
+  });
   it('reports hubs and category-scoped text search explicitly', async () => {
     const h = await backend(async url => url.pathname.endsWith('/v1/category/18857353') ? { ...(await fixture('category-18857353')), ltp: true } : undefined);
     expect(await h.research.call('search_products', { category_id: 18857353 })).toMatchObject({ status: 'error', error: { code: 'CATEGORY_NOT_LISTABLE', suggested_categories: expect.arrayContaining([expect.objectContaining({ id: expect.any(Number) })]) } });

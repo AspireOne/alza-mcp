@@ -2,7 +2,7 @@ import { load } from "cheerio";
 import type { Reader } from "../infra/reader.js";
 import { fail, failureOf } from "../infra/failure.js";
 import { BASE_URL, FILTER_PATH, WEB_API, productUrl } from "../infra/urls.js";
-import { categories, categoryIdentity, facets, manufacturers, sortOrders, filterRequest, parseFilter, parseRenderedSearch, searchUrl } from "../adapters/catalog.js";
+import { categories, categoryIdentity, facets, manufacturers, sortOrders, filterRequest, isPromotion, parseFilter, parseRenderedSearch, searchUrl } from "../adapters/catalog.js";
 import { parseProduct } from "../adapters/product.js";
 import { documentsSection, manualsSchema } from "../adapters/app-api.js";
 import { reviewStatisticsUrl } from "../adapters/review-statistics.js";
@@ -20,7 +20,7 @@ export const browserCatalog: Catalog<Reader> = {
     const doc = await reader.page(searchUrl({ category_id: id }), { category: true });
     const $ = load(doc.html);
     const observed = categoryIdentity($);
-    if (observed !== id) {
+    if (observed !== id && !isPromotion($)) {
       log.warn("category.identity_mismatch", { request_id: op.id, requested_category_id: id, observed_category_id: observed, path: new URL(doc.url).pathname });
       fail("CATEGORY_ID_MISMATCH", "The page does not describe the requested category.");
     }

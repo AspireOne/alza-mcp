@@ -8,6 +8,8 @@ import { listings } from "./listings.js";
 
 // Sort codes shared by the storefront and the app.
 export const SORT_CODES: Record<Sort, number> = { relevance: 0, bestselling: 7, price_asc: 1, price_desc: 2, rating: 6, newest: 5 };
+export const ROOT_CATEGORY = 1;
+const PROMOTION_PREFIX = 3;
 const CONDITION_IDS = { new: "inpStatusNew", opened: "inpStatusOpen", used: "inpStatusUsed" };
 export function searchUrl(query: SearchQuery): string {
   if (query.query) {
@@ -37,6 +39,11 @@ export function categoryIdentity(html: HtmlSource): number | null {
     return id;
   }
   return typeof bootstrap === 'number' && Number.isSafeInteger(bootstrap) && bootstrap > 0 ? bootstrap : null;
+}
+/** Promotions such as "Mega výprodej" are listings of the root category narrowed by a promotion prefix. */
+export function isPromotion(html: HtmlSource): boolean {
+  const bootstrap = pageData(html), data = object(bootstrap.data);
+  return bootstrap.categoryId === ROOT_CATEGORY && data.prefixType === PROMOTION_PREFIX && Number.isSafeInteger(data.idPrefix) && (data.idPrefix as number) > 0;
 }
 export function categories(html: HtmlSource, children = false): Category[] {
   const $ = htmlDocument(html), found = new Map<number, Category>();
@@ -104,7 +111,8 @@ export function sortOrders(html: HtmlSource): Sort[] {
 export function filterRequest(html: HtmlSource, query: SearchQuery, page: number): Record<string, any> {
   const $ = htmlDocument(html), bootstrap = pageData($), data = object(bootstrap.data), filters = query.filters ?? {};
   if (typeof data.categoryTypeId !== "number" || typeof bootstrap.categoryId !== "number") fail("SCHEMA_CHANGED", "Alza's catalog filter bootstrap was not recognized.");
-  if (query.category_id && bootstrap.categoryId !== query.category_id) fail("UNSUPPORTED_FILTER", "Alza did not apply the requested category restriction.");
+  // Alza redirects a promotion's navigation ID to its page, which carries only the root category ID.
+  if (query.category_id && bootstrap.categoryId !== query.category_id && (query.query || !isPromotion($))) fail("UNSUPPORTED_FILTER", "Alza did not apply the requested category restriction.");
   const requestedSort = query.sort ?? "relevance", sort = SORT_CODES[requestedSort], availableSorts = sortOrders($);
   if (!availableSorts.includes(requestedSort)) fail("UNSUPPORTED_FILTER", "This listing does not support the requested sort order.", { sort_orders: availableSorts });
   const available = facets($);

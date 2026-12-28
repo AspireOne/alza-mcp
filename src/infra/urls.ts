@@ -1,6 +1,8 @@
 import { fail } from "./failure.js";
 export const BASE_URL = "https://www.alza.cz";
 export const WEB_API = "https://webapi.alza.cz";
+/** Public files; never send account credentials here. */
+export const STATIC_ORIGIN = "https://image.alza.cz";
 export const FILTER_PATH = "/Services/EShopService.svc/Filter";
 export function alzaUrl(value: string, base = BASE_URL): string {
   let u: URL;

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Category, Facet, Listing, Offer, Product, Section, Sort } from "../domain/contracts.js";
 import { fail, SWITCH_HINT } from "../infra/failure.js";
 import { log } from "../infra/logger.js";
-import { alzaUrl, productId } from "../infra/urls.js";
+import { alzaUrl, productId, STATIC_ORIGIN } from "../infra/urls.js";
 import { blockText, text } from "./html.js";
 import { SORT_CODES } from "./catalog.js";
 import { CONDITION_PATTERN, couponFromTitle, membershipReference, money, offer, PRICE_NOT_SET } from "./listings.js";
@@ -53,7 +53,7 @@ export const facetsSchema = z.object({ params: z.array(z.object({ groups: z.arra
 const categoryNode = z.object({ id: z.number().int(), name: z.string(), cat_type: z.string(), url: z.string().nullable() }).passthrough();
 export const categorySchema = z.object({
   cat_name: z.string().nullable(), ltp: z.boolean(), data: z.array(categoryNode),
-  current: z.object({ id: z.number().int(), name: z.string(), url: z.string().nullable(), sorts: sortList }).passthrough(),
+  current: z.object({ id: z.number().int(), name: z.string(), url: z.string().nullable(), cat_type: z.string(), cat_type_id: z.number().int(), sorts: sortList }).passthrough(),
 }).passthrough();
 const parameterGroup = z.object({ name: z.string(), params: z.array(z.object({ name: z.string(), values: z.array(z.object({ desc: z.string() }).passthrough()) }).passthrough()) }).passthrough();
 export const productSchema = z.object({
@@ -189,9 +189,17 @@ export function attributesSection(detail: z.infer<typeof productSchema>, v14: z.
   });
 }
 
-/** The app's description page: the readable description plus embedded media and document links. */
-export function descriptionPage(html: string, url: string): { text: string | null; media: unknown[]; documents: Array<{ url: string; title: string }> } {
-  const $ = load(html), body = $(".commodity-description").first();
+/** Apple's descriptions are a separate static page that a script inserts into the description. */
+export function embeddedDescriptionUrl(html: string): string | null {
+  const folder = load(html)(".commodity-description #apple-pdp[data-folder]").attr("data-folder");
+  if (!folder) return null;
+  const url = `${folder}/index-cz.html`;
+  if (!URL.canParse(url) || new URL(url).origin !== STATIC_ORIGIN) fail("SCHEMA_CHANGED", `Alza's embedded description link changed shape. ${SWITCH_HINT}`);
+  return url;
+}
+/** A description page: the readable description plus embedded media and document links. */
+export function descriptionPage(html: string, url: string, selector = ".commodity-description"): { text: string | null; media: unknown[]; documents: Array<{ url: string; title: string }> } {
+  const $ = load(html), body = $(selector).first();
   if (!body.length) fail("SCHEMA_CHANGED", `Alza's app description page changed shape. ${SWITCH_HINT}`);
   const media: unknown[] = [];
   for (const el of body.find("img[src]").toArray()) { const n = $(el); media.push({ url: new URL(n.attr("src")!, url).href, title: n.attr("alt") || null, type: "description_image" }); }

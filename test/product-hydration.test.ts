@@ -19,7 +19,7 @@ const html = `<script>var _pageData={"isUserLogged":false,"data":{"cid":42,"hasV
 <div data-api-url="https://webapi.alza.cz/api/catalog/v2/commodities/42?ucik=test-user&pgrik=test-page"></div>
 <div class="js-price-detail__main-price-box-wrapper"><span class="js-price-box__primary-price__value">100,-</span></div>
 <a id="hlTabParameters" href="#parameters" onclick="document.querySelector('#parameters').innerHTML='<div class=allpar><div class=groupx><h3>Size</h3><span class=param data-parameter-name=Capacity data-parameter-value=1TB></span></div></div>'">Parameters</a>
-<a href="#description" onclick="document.querySelector('#descAnnotation').innerHTML='<p>Full description</p><img src=https://www.alza.cz/image.png><a href=https://www.alza.cz/manual.pdf>Manual</a>'">Description</a>
+<a id="popisx" href="#summary" onclick="document.querySelector('#descAnnotation').innerHTML='<p>Full description</p><img src=https://www.alza.cz/image.png><a href=https://www.alza.cz/manual.pdf>Manual</a>'">Description</a>
 <div id="parameters"></div><div id="descAnnotation"></div>
 <button data-testid="detailVariantSelectComponentOpenOptionsButton" onclick="document.body.dataset.variantsOpened='true';document.querySelector('#variantOptions').innerHTML='<div role=listbox><div role=option aria-selected=true>Black</div></div>'">Colour</button><div id="variantOptions"></div>`;
 
@@ -139,9 +139,30 @@ it('reports incomplete documents when the discussion tab fails to load', async (
   });
 }, 30_000);
 
+// TODO: Mock the storefront's tab panels: opening the parameters hides the description, which loads only once visible.
+const tabbed = (description: string) => html.replace(/<a id="popisx"[^]*?<\/a>\n/, '').replace('<div id="descAnnotation"></div>', '<div id="summary"><div style="height:3000px"></div><div id="descAnnotation"></div></div>')
+  .replace('<a id="hlTabParameters"', '<a id="popisx" href="#summary" onclick="document.querySelector(\'#summary\').hidden=false">Description</a><a id="hlTabParameters"') + `<script>
+    document.querySelector('#hlTabParameters').addEventListener('click', () => { document.querySelector('#summary').hidden = true; });
+    new IntersectionObserver(([entry], observer) => { if (!entry.isIntersecting) return; observer.disconnect(); setTimeout(() => { const node = entry.target; ${description} }, 100); }).observe(document.querySelector('#descAnnotation'));
+  </script>`;
+
+it('returns to the description tab after the parameters so the lazy description loads', async () => {
+  const h = await harness(tabbed("node.innerHTML = '<p>Lazy description</p>';"));
+  expect(await h.research.call('get_product', { product_id: 42, sections: ['description', 'specifications'] })).toMatchObject({ status: 'ok', data: { sections: {
+    description: { state: 'available', data: { full_text: 'Lazy description' } }, specifications: { state: 'available', data: [{ name: 'Capacity', value: '1TB' }] },
+  } } });
+}, 30_000);
+
+it('reads a description that a script renders into an open shadow root', async () => {
+  const h = await harness(tabbed(`node.innerHTML = '<div id="apple-pdp">&nbsp;</div>'; const root = node.firstChild.attachShadow({ mode: 'open' });
+    root.innerHTML = '<style>p { color: red }</style>'; setTimeout(() => { root.innerHTML += '<p>Embedded description</p><img src="https://image.alza.cz/embedded.png">'; }, 100);`));
+  const result = await h.research.call('get_product', { product_id: 42, sections: ['description', 'media'] });
+  expect(result).toMatchObject({ status: 'ok', data: { sections: { description: { state: 'available', data: { full_text: 'Embedded description' } }, media: { state: 'available', data: [expect.objectContaining({ url: 'https://image.alza.cz/embedded.png' })] } } } });
+}, 30_000);
+
 it('hydrates tabs and variant controls inside closed shadow roots', async () => {
   const h = await harness(html + `<script>
-    for (const selector of ['#hlTabParameters', 'a[href="#description"]', '[data-testid="detailVariantSelectComponentOpenOptionsButton"]']) {
+    for (const selector of ['#hlTabParameters', '#popisx', '[data-testid="detailVariantSelectComponentOpenOptionsButton"]']) {
       const host = document.createElement('div'); document.body.append(host);
       host.attachShadow({mode:'closed'}).append(document.querySelector(selector));
     }
